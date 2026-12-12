@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Karya;
 use App\Models\Kategori;
+use Illuminate\Support\Facades\File;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,43 @@ use Illuminate\Validation\Rule;
 
 class KaryaController extends Controller
 {
+    private function salinGambarKeFolderPublik(?string $path): void
+    {
+        if (!$path) {
+            return;
+        }
+
+        $sumber = Storage::disk('public')->path($path);
+
+        $tujuan = dirname(base_path())
+            . DIRECTORY_SEPARATOR . 'storage'
+            . DIRECTORY_SEPARATOR
+            . str_replace('/', DIRECTORY_SEPARATOR, $path);
+
+        if (File::exists($sumber)) {
+            File::ensureDirectoryExists(dirname($tujuan));
+            File::copy($sumber, $tujuan);
+        }
+    }
+
+    private function hapusGambarDariSemuaLokasi(?string $path): void
+    {
+        if (!$path) {
+            return;
+        }
+
+        Storage::disk('public')->delete($path);
+
+        $tujuan = dirname(base_path())
+            . DIRECTORY_SEPARATOR . 'storage'
+            . DIRECTORY_SEPARATOR
+            . str_replace('/', DIRECTORY_SEPARATOR, $path);
+
+        if (File::exists($tujuan)) {
+            File::delete($tujuan);
+        }
+    }
+
     public function createCerita(Request $request)
     {
         $jenis = strtolower($request->query('jenis', 'cerpen'));
@@ -112,6 +150,8 @@ class KaryaController extends Controller
         if ($request->hasFile('gambar')) {
             $gambarPath = $request->file('gambar')
                 ->store('karya', 'public');
+
+            $this->salinGambarKeFolderPublik($gambarPath);
         }
 
         try {
@@ -143,7 +183,7 @@ class KaryaController extends Controller
             });
         } catch (\Throwable $e) {
             if ($gambarPath) {
-                Storage::disk('public')->delete($gambarPath);
+                $this->hapusGambarDariSemuaLokasi($gambarPath);
             }
 
             throw $e;
@@ -255,6 +295,8 @@ class KaryaController extends Controller
         if ($request->hasFile('gambar')) {
             $gambarBaru = $request->file('gambar')
                 ->store('karya', 'public');
+
+            $this->salinGambarKeFolderPublik($gambarBaru);
         }
 
         try {
@@ -282,14 +324,14 @@ class KaryaController extends Controller
             });
         } catch (\Throwable $e) {
             if ($gambarBaru && $gambarBaru !== $gambarLama) {
-                Storage::disk('public')->delete($gambarBaru);
+                $this->hapusGambarDariSemuaLokasi($gambarBaru);
             }
 
             throw $e;
         }
 
         if ($gambarBaru !== $gambarLama && $gambarLama) {
-            Storage::disk('public')->delete($gambarLama);
+            $this->hapusGambarDariSemuaLokasi($gambarLama);
         }
 
         if ($aksi === 'draft') {
@@ -330,7 +372,7 @@ class KaryaController extends Controller
         });
 
         if ($karya->file_karya) {
-            Storage::disk('public')->delete($karya->file_karya);
+            $this->hapusGambarDariSemuaLokasi($karya->file_karya);
         }
 
         return redirect()
@@ -449,7 +491,13 @@ class KaryaController extends Controller
             ->where('status', 'draft')
             ->firstOrFail();
 
+        $gambarDraft = $draft->file_karya;
+
         $draft->delete();
+
+        if ($gambarDraft) {
+            $this->hapusGambarDariSemuaLokasi($gambarDraft);
+        }
 
         return redirect()->back()->with('success', 'Draft berhasil dihapus.');
     }
